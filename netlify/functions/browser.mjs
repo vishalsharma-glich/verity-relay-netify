@@ -51,7 +51,7 @@ export default async (req) => {
         "Content-Type": "application/json",
         "x-verity-secret": browserSecret
       },
-      body: JSON.stringify({ query }),
+      body: JSON.stringify({ url: query }),
       signal: AbortSignal.timeout(45000)
     });
 
