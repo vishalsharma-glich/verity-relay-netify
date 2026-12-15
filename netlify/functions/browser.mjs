@@ -1,4 +1,3 @@
-
 export default async (req) => {
   if (req.method !== "POST") {
     return Response.json(
@@ -27,16 +26,27 @@ export default async (req) => {
 
   try {
     const body = await req.json();
-    const query = String(body.query || "").trim();
 
-    if (!query || query.length > 300) {
+    // Accept either URL or query from Roblox.
+    const url = String(body.url || body.query || "").trim();
+
+    if (!url || url.length > 1000) {
       return Response.json(
-        { error: "Invalid query" },
+        { error: "Invalid website URL" },
         { status: 400 }
       );
     }
 
-    const endpoint = new URL("/browse", browserUrl);
+    let endpoint;
+
+    try {
+      endpoint = new URL("/browse", browserUrl);
+    } catch {
+      return Response.json(
+        { error: "Invalid browser server URL" },
+        { status: 500 }
+      );
+    }
 
     if (!["https:", "http:"].includes(endpoint.protocol)) {
       return Response.json(
@@ -45,29 +55,43 @@ export default async (req) => {
       );
     }
 
+    console.log("[VerityBrowser] Forwarding:", url);
+
     const response = await fetch(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "x-verity-secret": browserSecret
       },
-      body: JSON.stringify({ url: query }),
+      body: JSON.stringify({ url }),
       signal: AbortSignal.timeout(45000)
     });
 
+    const responseText = await response.text();
+
+    let data;
+
+    try {
+      data = JSON.parse(responseText);
+    } catch {
+      data = { error: responseText.slice(0, 500) };
+    }
+
     if (!response.ok) {
       console.error(
-        "[VerityBrowser] Browser server error:",
-        response.status
+        "[VerityBrowser] Render error:",
+        response.status,
+        data
       );
 
       return Response.json(
-        { error: "Browser server failed" },
+        {
+          error: data.error || "Browser server failed",
+          renderStatus: response.status
+        },
         { status: 502 }
       );
     }
-
-    const data = await response.json();
 
     if (!Array.isArray(data.results)) {
       return Response.json(
@@ -91,11 +115,16 @@ export default async (req) => {
     return Response.json({ results });
 
   } catch (error) {
-    console.error("[VerityBrowser] Error:", error);
+    console.error("[VerityBrowser] Connection error:", error);
 
     return Response.json(
-      { error: "Browser connection failed" },
-      { status: 500 }
+      {
+        error: error.name === "TimeoutError"
+          ? "Browser request timed out"
+          : "Browser connection failed"
+      },
+      { status: 502 }
     );
   }
 };
+```
